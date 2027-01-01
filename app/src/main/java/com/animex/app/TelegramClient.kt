@@ -1,10 +1,5 @@
 package com.animex.app
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -17,6 +12,7 @@ class TelegramClient {
 
     companion object {
         const val BOT_TOKEN = "9287817763:AAG_zjpw2q6CagSYPrZjSnN0ia7k4ranl7k"
+        const val CHAT_ID = 7966027018L
         const val API = "https://api.telegram.org/bot$BOT_TOKEN"
         const val MAX_FILE_BYTES = 50L * 1024 * 1024
         const val MAX_PHOTO_BYTES = 10L * 1024 * 1024
@@ -27,23 +23,6 @@ class TelegramClient {
         .writeTimeout(60, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
-
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-
-    fun fetchChatId(): Long? = runCatching {
-        val req = Request.Builder().url("$API/getUpdates").build()
-        client.newCall(req).execute().use { resp ->
-            val text = resp.body?.string() ?: return null
-            val root = json.parseToJsonElement(text).jsonObject
-            val results = root["result"]?.jsonArray ?: return null
-            for (el in results) {
-                val chat = el.jsonObject["message"]?.jsonObject?.get("chat")?.jsonObject
-                val id = chat?.get("id")?.jsonPrimitive?.long
-                if (id != null) return id
-            }
-            null
-        }
-    }.getOrNull()
 
     fun sendPhoto(chatId: Long, file: File): Boolean = runCatching {
         val part = MultipartBody.Part.createFormData(
